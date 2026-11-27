@@ -194,6 +194,7 @@ function MapContent({
       <div className="h-[340px] overflow-hidden rounded-xl border border-gray-200 sm:h-[400px]">
         <Map
           center={center}
+          onCenterChanged={(event) => setCenter(event.detail.center)}
           defaultZoom={14}
           gestureHandling="greedy"
           onClick={(event) => {

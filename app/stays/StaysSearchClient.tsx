@@ -135,7 +135,7 @@ function MapWithAreaPins({
   const selectedPoint = locations.find(
     ({ stay }) => stay.id === selected
   )?.point
-  return <div className="relative h-full min-h-[440px] w-full bg-slate-100">
+  return <div className="relative h-[440px] w-full bg-slate-100 lg:h-[610px]">
     <Map key={center ? `${center.lat.toFixed(4)}-${center.lng.toFixed(4)}` : "overview"} defaultCenter={center || {lat:30.3753,lng:69.3451}} defaultZoom={center ? 12 : 5} gestureHandling="greedy" disableDefaultUI={false} mapTypeControl={false} streetViewControl={false} fullscreenControl={false} className="h-full w-full" aria-label="Short Stay area map">
       {locations.map(({ stay, point }) => (
         <Marker
