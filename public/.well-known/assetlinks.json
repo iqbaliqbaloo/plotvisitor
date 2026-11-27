@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.plot.visitor",
+      "sha256_cert_fingerprints": [
+        "EF:98:F4:EC:01:A0:82:FD:E2:58:82:14:E2:54:1B:8D:85:E3:51:E8:2C:47:FD:73:5F:90:CB:01:E3:59:FE:6C",
+        "DF:77:C9:C1:42:43:C8:4B:98:46:B8:BE:BF:46:D6:E3:0A:9A:71:60:CA:22:07:BD:F1:E5:D2:B4:93:DF:C4:F1"
+      ]
+    }
+  }
+]

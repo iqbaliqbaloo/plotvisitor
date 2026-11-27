@@ -1,0 +1,14 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "C7DB6MBH2H.com.plot.visitor",
+        "paths": [
+          "/listing/*",
+          "/project/*"
+        ]
+      }
+    ]
+  }
+}

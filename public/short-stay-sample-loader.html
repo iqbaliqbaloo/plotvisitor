@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plot Visitor - Sample Property Loader</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #f4f6f9;
+    color: #102B4D;
+    font-family: Arial, sans-serif;
+    padding: 25px;
+  }
+  .card {
+    max-width: 650px;
+    margin: 60px auto;
+    padding: 36px;
+    background: white;
+    border: 1px solid #e5e7eb;
+    border-radius: 20px;
+    box-shadow: 0 12px 40px #102b4d0d;
+  }
+  .eyebrow {
+    color: #B58A2A;
+    font-weight: bold;
+    letter-spacing: 2px;
+    font-size: 12px;
+  }
+  h1 { font-size: 29px; line-height: 1.25; }
+  p { color: #64748b; line-height: 1.7; }
+  ul { line-height: 2; padding-left: 20px; }
+  button {
+    width: 100%;
+    padding: 17px;
+    background: #102B4D;
+    color: white;
+    border: none;
+    border-radius: 12px;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  button:disabled { opacity: .55; }
+  .note {
+    margin-top: 22px;
+    background: #fff8e8;
+    padding: 15px;
+    border-radius: 10px;
+    color: #715719;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  #status { margin-top: 14px; font-weight: bold; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="eyebrow">PLOT VISITOR · SHORT STAY DEMO</div>
+  <h1>Load Sample Property</h1>
+  <p>
+    Automatically populate all six listing steps and
+    open the Guest Preview for testing.
+  </p>
+  <ul>
+    <li>Entire furnished apartment in DHA Lahore</li>
+    <li>2 bedrooms, 3 beds, 2 bathrooms</li>
+    <li>4 adults and 2 children capacity</li>
+    <li>Location, amenities and description</li>
+    <li>Nightly, 24-hour, weekly and monthly prices</li>
+    <li>Booking rules and availability</li>
+    <li>Five demo images if no photos exist</li>
+  </ul>
+  <button id="load">Fill All 6 Steps & Open Guest Preview</button>
+  <div id="status"></div>
+  <div class="note">
+    Your current draft is backed up in this browser first.
+    Existing property photos are kept. Demo-generated
+    pictures are labeled placeholders, not real property
+    photography. No listing will be submitted or published.
+  </div>
+</div>
+
+<script>
+const DRAFT_KEY = "plotvisitor-short-stay-draft-v2";
+const IMAGE_DB = "plotvisitor-short-stay-photos";
+const IMAGE_STORE = "drafts";
+const IMAGE_KEY = "short-stay-v2";
+
+function database() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(IMAGE_DB, 1);
+
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(IMAGE_STORE)) {
+        db.createObjectStore(IMAGE_STORE);
+      }
+    };
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function readPhotos(db) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IMAGE_STORE, "readonly");
+    const req = tx.objectStore(IMAGE_STORE).get(IMAGE_KEY);
+
+    req.onsuccess = () => resolve(
+      Array.isArray(req.result) ? req.result : []
+    );
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function writePhotos(db, photos) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IMAGE_STORE, "readwrite");
+    tx.objectStore(IMAGE_STORE).put(photos, IMAGE_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+function createSampleImage(label, index) {
+  return new Promise((resolve, reject) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1200;
+    canvas.height = 800;
+    const ctx = canvas.getContext("2d");
+
+    const backgrounds = [
+      ["#ded8c9", "#f8f6f1"],
+      ["#d4dce3", "#f6f8fa"],
+      ["#e6d9cf", "#faf5ef"],
+      ["#d4e0dc", "#f3f8f5"],
+      ["#ded5e3", "#faf7fb"]
+    ];
+    const colors = backgrounds[index % backgrounds.length];
+    const gradient = ctx.createLinearGradient(0, 0, 1200, 800);
+    gradient.addColorStop(0, colors[0]);
+    gradient.addColorStop(1, colors[1]);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 1200, 800);
+
+    // Decorative interior-style geometric illustration.
+    ctx.fillStyle = "#ffffff70";
+    ctx.fillRect(80, 85, 1040, 540);
+    ctx.fillStyle = "#102B4D18";
+    ctx.fillRect(150, 180, 900, 340);
+    ctx.fillStyle = "#B58A2A";
+    ctx.fillRect(150, 594, 900, 9);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#102B4D";
+    ctx.font = "bold 53px Arial";
+    ctx.fillText(label, 600, 335);
+    ctx.font = "27px Arial";
+    ctx.fillText("PLOT VISITOR", 600, 385);
+    ctx.font = "22px Arial";
+    ctx.fillText("SAMPLE IMAGE - REPLACE WITH REAL PHOTO", 600, 450);
+
+    canvas.toBlob(
+      blob => blob ? resolve(blob) : reject(new Error("Image error")),
+      "image/jpeg",
+      0.85
+    );
+  });
+}
+
+document.getElementById("load").addEventListener("click", async () => {
+  const button = document.getElementById("load");
+  const status = document.getElementById("status");
+  button.disabled = true;
+  status.textContent = "Preparing sample property...";
+
+  try {
+    const oldDraft = localStorage.getItem(DRAFT_KEY);
+    const oldReference = localStorage.getItem(
+      "plotvisitor-demo-submitted-reference"
+    );
+
+    // Create a recoverable backup before changing the draft.
+    if (oldDraft) {
+      const backupKey = DRAFT_KEY + "-backup-" + Date.now();
+      localStorage.setItem(backupKey, oldDraft);
+      console.info("Original draft backup:", backupKey);
+    }
+
+    if (oldReference) {
+      localStorage.setItem(
+        "plotvisitor-demo-submitted-reference-backup",
+        oldReference
+      );
+    }
+
+    const db = await database();
+    let photos;
+
+    try {
+      photos = await readPhotos(db);
+
+      if (photos.length === 0) {
+        const labels = [
+          "Living Room",
+          "Master Bedroom",
+          "Kitchen",
+          "Bathroom",
+          "Balcony"
+        ];
+
+        photos = [];
+
+        for (let i = 0; i < labels.length; i++) {
+          const blob = await createSampleImage(labels[i], i);
+          photos.push({
+            id: crypto.randomUUID(),
+            blob,
+            label: labels[i] === "Master Bedroom"
+              ? "Bedroom"
+              : labels[i]
+          });
+        }
+
+        await writePhotos(db, photos);
+      }
+    } finally {
+      db.close();
+    }
+
+    const sample = {
+      version: 2,
+      step: 6,
+
+      propertyType: "Apartment",
+      spaceType: "Entire Apartment",
+
+      roomsGuests: {
+        adults: 4,
+        children: 2,
+        infants: 0,
+        petsAllowed: false,
+        maxPets: 0,
+        bedrooms: 2,
+        beds: 3,
+        bathrooms: 2,
+        furnishing: "Furnished",
+        floor: "2"
+      },
+
+      city: "Lahore",
+      area: "DHA Phase 6",
+      address: "Demo Apartment, DHA Phase 6, Lahore",
+      coordinates: {
+        lat: 31.4607,
+        lng: 74.4541
+      },
+
+      nearbyPlaces: [],
+      showNearby: true,
+
+      amenities: {
+        selected: [
+          "Wi-Fi",
+          "Air Conditioning",
+          "Heating",
+          "TV",
+          "Hot Water",
+          "Electricity Backup",
+          "Bed Linen",
+          "Towels",
+          "Kitchen",
+          "Refrigerator",
+          "Microwave",
+          "Washing Machine",
+          "Dining Area",
+          "Free Parking",
+          "Elevator",
+          "Balcony"
+        ],
+        custom: []
+      },
+
+      titleDescription: {
+        title: "Luxury 2-Bedroom Furnished Apartment in DHA Lahore",
+        description:
+          "Experience a comfortable short stay in this modern, fully furnished " +
+          "two-bedroom apartment in DHA Phase 6, Lahore. The apartment offers " +
+          "a spacious living area, comfortable bedrooms, a fully equipped " +
+          "kitchen, two bathrooms, reliable Wi-Fi, air conditioning, " +
+          "electricity backup and secure parking. Ideal for families, " +
+          "business travelers and guests visiting Lahore. " +
+          "This is a demonstration listing, not a real rental property.",
+        highlights: [
+          "Family Friendly",
+          "Fully Furnished",
+          "Great Location"
+        ]
+      },
+
+      pricingAvailability: {
+        plans: {
+          nightly: true,
+          day24: true,
+          weekly: true,
+          monthly: true
+        },
+        prices: {
+          nightly: "8500",
+          day24: "10000",
+          weekly: "55000",
+          monthly: "185000"
+        },
+        blockedDates: [],
+        bookingMode: "request",
+        minNights: 1,
+        advanceMonths: 6,
+        allowSameDay: false,
+        checkIn: "14:00",
+        checkOut: "11:00",
+        cancellation: "moderate",
+        rules: {
+          smoking: false,
+          parties: false,
+          pets: false,
+          children: true
+        }
+      },
+
+      photoCount: photos.length
+    };
+
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(sample));
+    localStorage.removeItem(
+      "plotvisitor-demo-submitted-reference"
+    );
+
+    status.textContent = "Sample property loaded. Opening Step 6...";
+
+    window.location.assign("/portal/short-stay-demo");
+  } catch (error) {
+    console.error(error);
+    status.textContent = "Error: " + error.message;
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

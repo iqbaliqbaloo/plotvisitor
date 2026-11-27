@@ -1,0 +1,275 @@
+"use client"
+
+import { useEffect, useMemo, useRef, useState } from "react"
+import { CalendarDays, ChevronLeft, ChevronRight, MapPin, Minus, Plus, Search, SlidersHorizontal, Users, X } from "lucide-react"
+
+type Panel = "where" | "dates" | "guests" | null
+type Props = {
+  where: string
+  setWhere: (value: string) => void
+  checkIn: string
+  setCheckIn: (value: string) => void
+  checkOut: string
+  setCheckOut: (value: string) => void
+  guests: number
+  setGuests: (value: number) => void
+  pets: boolean
+  setPets: (value: boolean) => void
+  suggestions: string[]
+  filterCount: number
+  openFilters: () => void
+}
+
+const pad = (n: number) => String(n).padStart(2, "0")
+const dayKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+const pretty = (value: string) => value ? new Date(`${value}T12:00:00`).toLocaleDateString("en-PK", { day: "numeric", month: "short" }) : "Select date"
+
+export default function SmartStaySearchBar({ where, setWhere, checkIn, setCheckIn, checkOut, setCheckOut, guests, setGuests, pets, setPets, suggestions, filterCount, openFilters }: Props) {
+  const [panel, setPanel] = useState<Panel>(null)
+  const [monthOffset, setMonthOffset] = useState(0)
+  const [children, setChildren] = useState(0)
+  const [rooms, setRooms] = useState(1)
+  const root = useRef<HTMLDivElement>(null)
+  const adults = Math.max(1, guests - children)
+  const today = dayKey(new Date())
+  const invalid = Boolean(checkIn && checkOut && checkOut <= checkIn)
+  const options = useMemo(() => [...new Set(suggestions)].filter(Boolean).filter(x => x.toLocaleLowerCase().includes(where.toLocaleLowerCase().trim())).slice(0, 9), [suggestions, where])
+
+  useEffect(() => {
+    const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setPanel(null) }
+    const keydown = (event: KeyboardEvent) => { if (event.key === "Escape") setPanel(null) }
+    document.addEventListener("pointerdown", outside)
+    document.addEventListener("keydown", keydown)
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", keydown) }
+  }, [])
+
+  /* PV_ANCHORED_COMPACT_POPUPS_V2 */
+  const [popupPosition, setPopupPosition] = useState<{
+    panel: "dates" | "guests"
+    left: number
+    top: number
+    width: number
+  } | null>(null)
+
+  useEffect(() => {
+    if (panel !== "dates" && panel !== "guests") return
+
+    // Capture the narrowed type before entering the callback.
+    const activePanel: "dates" | "guests" = panel
+
+    function updatePosition() {
+      const container = root.current
+      if (!container) return
+
+      let anchorElement: HTMLElement | null = null
+
+      if (activePanel === "dates") {
+        const dateButtons = Array.from(
+          container.querySelectorAll<HTMLButtonElement>(
+            'button[aria-label^="Select check-"]'
+          )
+        )
+
+        anchorElement =
+          dateButtons.find(button => button === document.activeElement) ??
+          dateButtons[0] ??
+          null
+      } else {
+        anchorElement =
+          Array.from(
+            container.querySelectorAll<HTMLButtonElement>(
+              'button[aria-expanded]'
+            )
+          ).find(button =>
+            button.textContent?.toLowerCase().includes("room")
+          ) ?? null
+      }
+
+      if (!anchorElement) return
+
+      const parentRect = container.getBoundingClientRect()
+      const fieldRect = anchorElement.getBoundingClientRect()
+
+      const width = Math.min(
+        activePanel === "dates"
+          ? Math.max(fieldRect.width, 520)
+          : Math.max(fieldRect.width, 280),
+        Math.max(220, parentRect.width - 16)
+      )
+
+      const left = Math.max(
+        0,
+        Math.min(
+          fieldRect.left - parentRect.left,
+          parentRect.width - width
+        )
+      )
+
+      setPopupPosition({
+        panel: activePanel,
+        left,
+        top: fieldRect.bottom - parentRect.top + 8,
+        width,
+      })
+    }
+
+    const frame = window.requestAnimationFrame(updatePosition)
+    window.addEventListener("resize", updatePosition)
+
+    return () => {
+      window.cancelAnimationFrame(frame)
+      window.removeEventListener("resize", updatePosition)
+    }
+  }, [panel])
+  function pickDay(value: string) {
+    if (!checkIn || checkOut || value <= checkIn) { setCheckIn(value); setCheckOut("") }
+    else { setCheckOut(value); setPanel(null) }
+  }
+  function preset(days: number) {
+    const start = new Date()
+    if (days === 2) { const delta = (6 - start.getDay() + 7) % 7 || 7; start.setDate(start.getDate() + delta) }
+    else start.setDate(start.getDate() + 1)
+    const end = new Date(start)
+    end.setDate(end.getDate() + days)
+    setCheckIn(dayKey(start)); setCheckOut(dayKey(end)); setPanel(null)
+  }
+  function monthCalendar(offset: number) {
+    const now = new Date()
+    const month = new Date(now.getFullYear(), now.getMonth() + offset, 1)
+    const firstDay = (month.getDay() + 6) % 7
+    const count = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
+    return <div className="min-w-0">
+      <h4 className="mb-3 text-center text-sm font-extrabold">{month.toLocaleDateString("en-PK", { month: "long", year: "numeric" })}</h4>
+      <div className="grid grid-cols-7 gap-0.5 text-center text-xs">
+        {['M','T','W','T','F','S','S'].map((name,i)=><span key={i} className="py-2 font-semibold text-slate-400">{name}</span>)}
+        {Array.from({length:firstDay},(_,i)=><span key={`empty-${i}`}/>)}
+        {Array.from({length:count},(_,i)=>{
+          const date = dayKey(new Date(month.getFullYear(),month.getMonth(),i+1))
+          const selected = date===checkIn || date===checkOut
+          const between = Boolean(checkIn && checkOut && date>checkIn && date<checkOut)
+          return <button type="button" key={date} disabled={date<today} onClick={()=>pickDay(date)} aria-label={date} aria-pressed={selected} className={`rounded-lg py-2 text-xs transition-colors disabled:cursor-not-allowed disabled:text-slate-300 ${selected?'bg-[#102B4D] font-bold text-white':between?'bg-amber-100 text-[#102B4D]':'hover:bg-amber-50'}`}>{i+1}</button>
+        })}
+      </div>
+    </div>
+  }
+  function counter(label:string,value:number,min:number,max:number,change:(n:number)=>void,help?:string) {
+    return <div className="flex items-center justify-between border-b border-slate-100 py-3">
+      <div><p className="text-sm font-bold">{label}</p>{help&&<p className="mt-0.5 text-xs text-slate-500">{help}</p>}</div>
+      <div className="flex items-center gap-3"><button type="button" disabled={value<=min} onClick={()=>change(value-1)} aria-label={`Remove ${label.toLowerCase()}`} className="flex size-9 items-center justify-center rounded-full border border-slate-200 disabled:opacity-40"><Minus className="size-4"/></button><span className="min-w-5 text-center font-bold">{value}</span><button type="button" disabled={value>=max} onClick={()=>change(value+1)} aria-label={`Add ${label.toLowerCase()}`} className="flex size-9 items-center justify-center rounded-full border border-slate-200 disabled:opacity-40"><Plus className="size-4"/></button></div>
+    </div>
+  }
+  return <div ref={root} className="pv-stay-compact-search relative z-40 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm">
+    <style>{`@keyframes pvSearchPop{from{opacity:0;transform:translateY(-8px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}.pv-search-pop{animation:pvSearchPop .19s ease-out both}@media(prefers-reduced-motion:reduce){.pv-search-pop{animation:none}}`}</style>
+    <div className="pv-stay-compact-grid grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto_auto]">
+      {/* PV_COMPACT_SEARCH_POPOVERS_V2 */}
+      <div className="pv-stay-destination relative z-50 col-span-2 min-w-0 lg:col-span-1">
+        <label htmlFor="pv-smart-destination" className="mb-1 block text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+          Destination
+        </label>
+
+        <div className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 focus-within:border-[#B58A2A]">
+          <MapPin className="size-4 shrink-0 text-[#B58A2A]" />
+          <input
+            id="pv-smart-destination"
+            type="search"
+            autoComplete="off"
+            value={where}
+            onFocus={() => setPanel("where")}
+            onChange={e => {
+              setWhere(e.target.value)
+              setPanel("where")
+            }}
+            placeholder="City, area or stay name"
+            className="h-11 w-full min-w-0 bg-transparent text-sm outline-none"
+          />
+        </div>
+
+        {panel === "where" && (
+          <div className="pv-search-pop absolute left-0 right-0 top-full z-[110] mt-2 max-h-[310px] overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+            <div className="flex items-center justify-between px-2 py-2">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                {where ? "Matching destinations" : "Popular destinations"}
+              </p>
+              <button
+                type="button"
+                onClick={() => setPanel(null)}
+                aria-label="Close destinations"
+                className="rounded-full p-1 hover:bg-slate-100"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+
+            {options.length > 0 ? options.map(place => (
+              <button
+                key={place}
+                type="button"
+                onClick={() => {
+                  setWhere(place)
+                  setPanel(null)
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2 py-2.5 text-left text-sm transition-colors hover:bg-amber-50"
+              >
+                <MapPin className="size-4 shrink-0 text-[#B58A2A]" />
+                <span className="min-w-0 truncate font-semibold">{place}</span>
+              </button>
+            )) : (
+              <p className="p-3 text-xs text-slate-500">
+                No matching destination. You can still search by property name.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="min-w-0">
+        <p className="mb-1 text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+          Check-in
+        </p>
+        <button
+          type="button"
+          aria-label="Select check-in date"
+          aria-expanded={panel === "dates"}
+          onClick={() => setPanel(panel === "dates" ? null : "dates")}
+          className="flex h-11 w-full items-center gap-2 rounded-xl border border-slate-200 px-3 text-left hover:border-[#B58A2A]"
+        >
+          <CalendarDays className="size-4 shrink-0 text-[#B58A2A]" />
+          <span className="truncate text-sm">{pretty(checkIn)}</span>
+        </button>
+      </div>
+
+      <div className="min-w-0">
+        <p className="mb-1 text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+          Check-out
+        </p>
+        <button
+          type="button"
+          aria-label="Select check-out date"
+          aria-expanded={panel === "dates"}
+          onClick={() => setPanel(panel === "dates" ? null : "dates")}
+          className="flex h-11 w-full items-center gap-2 rounded-xl border border-slate-200 px-3 text-left hover:border-[#B58A2A]"
+        >
+          <CalendarDays className="size-4 shrink-0 text-[#B58A2A]" />
+          <span className="truncate text-sm">{pretty(checkOut)}</span>
+        </button>
+      </div>
+      <div className="pv-stay-guests col-span-2 min-w-0 sm:col-span-1"><p className="mb-1 text-[10px] font-extrabold uppercase tracking-wide text-slate-500">Who</p><button type="button" aria-expanded={panel==='guests'} onClick={()=>setPanel(panel==='guests'?null:'guests')} className="flex h-11 w-full items-center gap-2 rounded-xl border border-slate-200 px-3 text-left hover:border-[#B58A2A]"><Users className="size-4 shrink-0 text-[#B58A2A]"/><span className="truncate text-sm">{guests} guest{guests!==1?'s':''} · {rooms} room{rooms!==1?'s':''}</span></button></div>
+      <button type="button" onClick={()=>{setPanel(null);openFilters()}} className="pv-stay-filters mt-0 flex h-11 min-w-0 items-center justify-center gap-2 rounded-xl border border-slate-200 px-2 text-sm font-bold lg:mt-4"><SlidersHorizontal className="size-4"/> Filters {filterCount>0?`(${filterCount})`:''}</button>
+      <button type="button" onClick={()=>{if(!invalid){setPanel(null);document.getElementById('pv-stays-results')?.scrollIntoView({behavior:'smooth',block:'start'})}else setPanel('dates')}} aria-label="Search stays" className="pv-stay-search-submit mt-0 flex h-11 min-w-0 items-center justify-center gap-2 rounded-xl bg-[#B58A2A] px-3 text-sm font-extrabold text-[#102B4D] hover:bg-[#c7a044] lg:mt-4"><Search className="size-4"/> <span className="pv-stay-search-text">Search</span></button>
+    </div>
+    {invalid&&<p role="alert" className="mt-2 text-xs font-semibold text-red-600">Check-out must be later than check-in.</p>}
+    {panel !== null && panel !== "where" && <div
+      className="pv-search-pop absolute z-[100] max-h-[min(65vh,480px)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl sm:p-4"
+      style={{
+        left: popupPosition?.left ?? 0,
+        top: popupPosition?.top ?? 70,
+        width: popupPosition?.width ?? 340,
+        visibility: popupPosition?.panel === panel ? "visible" : "hidden",
+      }}
+    >
+      <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-base font-extrabold">{panel === "dates" ? "Choose your stay dates" : "Who is coming?"}</h3><button type="button" aria-label="Close popup" onClick={() => setPanel(null)} className="rounded-full p-2 hover:bg-slate-100"><X className="size-4" /></button></div>
+
+      {panel==='dates'&&<><div className="mb-4 flex flex-wrap gap-2"><button type="button" onClick={()=>preset(2)} className="rounded-full border px-3 py-2 text-xs font-bold hover:bg-amber-50">A weekend</button><button type="button" onClick={()=>preset(7)} className="rounded-full border px-3 py-2 text-xs font-bold hover:bg-amber-50">A week</button><button type="button" onClick={()=>preset(30)} className="rounded-full border px-3 py-2 text-xs font-bold hover:bg-amber-50">A month</button><button type="button" onClick={()=>{setCheckIn('');setCheckOut('')}} className="ml-auto text-xs font-bold text-[#916b22]">Clear dates</button></div><div className="mb-4 flex items-center justify-between"><button type="button" aria-label="Previous month" disabled={monthOffset===0} onClick={()=>setMonthOffset(v=>Math.max(0,v-1))} className="rounded-lg p-2 disabled:opacity-30"><ChevronLeft className="size-5"/></button><p className="text-xs text-slate-500">Choose check-in then check-out</p><button type="button" aria-label="Next month" onClick={()=>setMonthOffset(v=>Math.min(18,v+1))} className="rounded-lg p-2"><ChevronRight className="size-5"/></button></div><div className="grid gap-6 sm:grid-cols-2">{monthCalendar(monthOffset)}<div className="hidden sm:block">{monthCalendar(monthOffset+1)}</div></div><p className="mt-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">Dates are preferences for a request, not confirmed availability.</p></>}
+      {panel==='guests'&&<>{counter('Adults',adults,1,30-children,v=>setGuests(v+children))}{counter('Children',children,0,Math.max(0,30-adults),v=>{setGuests(adults+v);setChildren(v)},'Count towards guest capacity')}{counter('Rooms',rooms,1,10,setRooms,'Preference only; room inventory is not verified')}<label className="mt-3 flex items-center justify-between gap-2 text-sm"><span>Travelling with pets</span><input type="checkbox" checked={pets} onChange={e=>setPets(e.target.checked)} className="size-4 accent-[#B58A2A]"/></label><p className="mt-3 text-xs text-slate-500">Total guests and pets filter results. Room count is shown as a preference.</p><button type="button" onClick={()=>setPanel(null)} className="mt-4 w-full rounded-xl bg-[#102B4D] py-3 text-sm font-bold text-white">Done</button></>}
+    </div>}
+  </div>
+}
