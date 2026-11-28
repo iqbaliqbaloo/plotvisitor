@@ -6,7 +6,7 @@ import { useState } from "react"
 import type { SmartStayPublicDetails, SmartStayPhotoRecord } from "@/lib/smart-stays-domain"
 
 type Props = { details: SmartStayPublicDetails }
-const planLabel: Record<string, string> = { nightly: "Per night", day24: "24 hours", weekly: "Per week", monthly: "Per month" }
+const planLabel: Record<string, string> = { hourly: "Per hour", nightly: "Per night", day24: "24 hours", weekly: "Per week", monthly: "Per month" }
 function money(value: number | undefined): string {
   return typeof value === "number" && Number.isFinite(value) ? `PKR ${value.toLocaleString("en-PK")}` : "Not set"
 }
@@ -42,7 +42,7 @@ export default function SmartStayAdminDetails({ details }: Props) {
             <Info label="Extra guest fee" value={money(p.extraGuestFeePkr)} />
             <Info label="Refundable deposit" value={money(p.refundableDepositPkr)} />
             <Info label="Booking mode" value={p.bookingMode} />
-            <Info label="Minimum nights" value={String(p.minNights)} />
+            <Info label="Duration limits" value="Set by Plot Visitor" />
             <Info label="Check-in / check-out" value={`${p.checkIn} / ${p.checkOut}`} />
             <Info label="Cancellation policy" value={p.cancellation} />
             <Info label="Payments" value={p.acceptedPayments.join(", ")} />

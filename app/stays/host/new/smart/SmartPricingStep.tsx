@@ -37,7 +37,7 @@ export function restoreSmartPricing(input: unknown): SmartPricing {
   const raw = saved.availability && typeof saved.availability === "object"
     ? saved.availability as Record<string, unknown> : {}
   const initial = base.availability
-  const planKeys = ["nightly", "day24", "weekly", "monthly"] as const
+  const planKeys = ["hourly", "nightly", "day24", "weekly", "monthly"] as const
   const plans = { ...initial.plans }
   const prices = { ...initial.prices }
   for (const key of planKeys) {
@@ -59,10 +59,12 @@ export function restoreSmartPricing(input: unknown): SmartPricing {
     : []
   const availability: PricingAvailabilityData = {
     plans, prices, rules, blockedDates,
-    bookingMode: raw.bookingMode === "instant" ? "instant" : "request",
-    minNights: intOrDefault(raw.minNights, 1, 1, 365),
+    bookingMode: raw.bookingMode === "request" ? "request" : "instant",
+    minNights: 1,
     advanceMonths: intOrDefault(raw.advanceMonths, 6, 1, 12),
-    allowSameDay: typeof raw.allowSameDay === "boolean" ? raw.allowSameDay : false,
+    allowSameDay: typeof raw.allowSameDay === "boolean" ? raw.allowSameDay : true,
+    allowFuture: raw.allowFuture !== false,
+    preparationMinutes: intOrDefault(raw.preparationMinutes,30,30,10080),
     checkIn: ["12:00", "13:00", "14:00", "15:00", "16:00"].includes(String(raw.checkIn)) ? String(raw.checkIn) : "14:00",
     checkOut: ["10:00", "11:00", "12:00", "13:00"].includes(String(raw.checkOut)) ? String(raw.checkOut) : "11:00",
     cancellation: raw.cancellation === "flexible" || raw.cancellation === "strict" ? raw.cancellation : "moderate",
@@ -111,7 +113,7 @@ export default function SmartPricingStep({ value, onChange }: Props) {
     </div>
     <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
       <div className="flex items-center gap-2"><Wallet className="size-5 text-[#B58A2A]"/><h2 className="text-lg font-bold text-[#102B4D]">Guest payment options</h2></div>
-      <p className="mt-2 text-sm text-slate-600">Choose your preferred payment arrangements for future bookings. These are draft preferences only; no payment will be collected yet.</p>
+      <p className="mt-2 text-sm text-slate-600">These choices are draft preferences for future payment channels. Current payments are handled by Plot Visitor via WhatsApp; hosts must not collect booking payments directly.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         {([
           { id: "online", title: "Online payment", detail: "Card or approved gateway, after integration" },
@@ -136,7 +138,7 @@ export default function SmartPricingStep({ value, onChange }: Props) {
       </div>
     </section>
     <section className="rounded-xl border border-[#E2D4B5] bg-[#FFF9EE] p-4 text-sm leading-6 text-[#102B4D]">
-      <div className="flex items-start gap-2"><Wallet className="mt-0.5 size-5 shrink-0 text-[#B58A2A]"/><p><strong>Draft only.</strong> Rates and manually blocked dates have not been published or synchronized with live bookings. Platform fees, taxes, payment collection, refundable deposits and cancellation enforcement require separate backend implementation.</p></div>
+      <div className="flex items-start gap-2"><Wallet className="mt-0.5 size-5 shrink-0 text-[#B58A2A]"/><p><strong>Draft only.</strong> Rates and manually blocked dates have not been published or synchronized with live bookings. Platform fees, taxes, additional charges, refundable deposits and cancellation enforcement require separate policy and backend implementation.</p></div>
     </section>
     {!validSmartPricing(value) && <p role="alert" className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><CircleAlert className="mt-0.5 size-4 shrink-0"/>Select at least one rental plan, enter valid positive rates, and check optional fee amounts before final submission.</p>}
   </div>

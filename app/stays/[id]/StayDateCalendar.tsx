@@ -6,6 +6,8 @@ import { ChevronLeft, ChevronRight, CalendarDays } from "lucide-react"
 type Props = {
   checkIn: string
   checkOut: string
+  allowSameDaySelection?: boolean
+  durationMinutes?: number
   onCheckInChange: (value: string) => void
   onCheckOutChange: (value: string) => void
 }
@@ -19,13 +21,7 @@ function dateKey(year: number, month: number, day: number) {
 }
 
 function todayKey() {
-  const date = new Date()
-
-  return dateKey(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate()
-  )
+  return new Date(Date.now()+5*3600000).toISOString().slice(0,10)
 }
 
 function monthTitle(year: number, month: number) {
@@ -50,16 +46,19 @@ export default function StayDateCalendar({
   checkOut,
   onCheckInChange,
   onCheckOutChange,
+  allowSameDaySelection = false,
+  durationMinutes,
 }: Props) {
   const [monthOffset, setMonthOffset] = useState(0)
 
-  const now = new Date()
+  const now = new Date(Date.now()+5*3600000)
   const today = todayKey()
   const firstMonth = new Date(
-    Date.UTC(now.getFullYear(), now.getMonth() + monthOffset, 1)
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + monthOffset, 1)
   )
 
   const nights = numberOfNights(checkIn, checkOut)
+  const durationText = durationMinutes !== undefined && Number.isFinite(durationMinutes) && durationMinutes > 0 ? `${Math.floor(durationMinutes/60)}h ${durationMinutes%60}m selected` : null
 
   function selectDay(value: string) {
     if (value < today) return
@@ -67,7 +66,7 @@ export default function StayDateCalendar({
     // First click selects check-in.
     // Second later click selects check-out.
     // A new click after a completed range starts a new selection.
-    if (!checkIn || checkOut || value <= checkIn) {
+    if (!checkIn || checkOut || value < checkIn || (!allowSameDaySelection && value === checkIn)) {
       onCheckInChange(value)
       onCheckOutChange("")
       return
@@ -183,9 +182,7 @@ export default function StayDateCalendar({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-[#102B4D]">
-            {nights > 0
-              ? `${nights} ${nights === 1 ? "night" : "nights"} selected`
-              : "Select your stay dates"}
+            {durationText || (nights > 0 ? `${nights} ${nights === 1 ? "night" : "nights"} selected` : "Select your stay dates")}
           </h2>
 
           <p className="mt-2 text-sm text-slate-500">
@@ -220,8 +217,8 @@ export default function StayDateCalendar({
 
           <button
             type="button"
-            onClick={() => setMonthOffset(value => Math.min(24, value + 1))}
-            disabled={monthOffset >= 24}
+            onClick={() => setMonthOffset(value => Math.min((9998-now.getUTCFullYear())*12+11-now.getUTCMonth(), value + 1))}
+            disabled={monthOffset >= (9998-now.getUTCFullYear())*12+11-now.getUTCMonth()}
             aria-label="Next month"
             className="rounded-full p-2 transition hover:bg-slate-100 disabled:opacity-25"
           >
@@ -239,9 +236,7 @@ export default function StayDateCalendar({
 
         <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
           <p className="text-xs text-slate-500">
-            {nights > 0
-              ? `${nights} nights · Dates added to the request panel`
-              : "Dates are subject to host confirmation"}
+            {checkIn && checkOut ? "Dates added to the booking panel. Review times and availability." : "Dates are subject to host availability"}
           </p>
 
           <button

@@ -3,6 +3,11 @@
 
 /* eslint-disable @next/next/no-img-element -- Gallery uses remote owner-uploaded image URLs and local sample assets. */
 import Link from "next/link"
+import {getBookingSettings,quoteStay,type BookingSettings,type BookingQuote,type ReservationInput} from "@/lib/firebase/reservations"
+import type {SmartStayPlan} from "@/lib/smart-stays-domain"
+import ActiveReservationBanner from "@/components/short-stay/ActiveReservationBanner"
+import ReservationDialog from "@/components/short-stay/ReservationDialog"
+import VerifiedStayReviews from "../requests/VerifiedStayReviews"
 import { useParams } from "next/navigation"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft, Bath, BedDouble, Check, ChevronLeft, ChevronRight, Images, MapPin, ShieldCheck, Users, X, Wifi, Snowflake, CookingPot, CarFront, Tv, PlugZap, BriefcaseBusiness, Waves, WashingMachine, Fan, Refrigerator, ShowerHead } from "lucide-react"
@@ -17,6 +22,8 @@ import MoreStaysNearby from "./MoreStaysNearby"
 import StayDetailActions from "./StayDetailActions"
 import StayNeighborhoodMap from "./StayNeighborhoodMap"
 
+type RoomCategory = {id:string;name?:string;plans:Partial<Record<SmartStayPlan,boolean>>;ratesPkr:Partial<Record<SmartStayPlan,number>>}
+type RoomUnit = {id:string;categoryId:string;capacity:number;active?:boolean}
 type Photo = { url: string; room: string; caption: string; isCover?: boolean }
 type ViewStay = {
   id: string; title: string; city: string; area: string; category: string;
@@ -24,9 +31,9 @@ type ViewStay = {
   nightlyPrice: number; amenities: string[]; photos: Photo[];
   plans: { label: string; rate: number }[];
   rules: string[]; cancellation: string; checkIn: string; checkOut: string;
-  isDemo: boolean; smart?: SmartStayPublicDetails
+  isDemo: boolean; smart?: SmartStayPublicDetails; inventoryType?:string; inventoryCategories?:RoomCategory[]; inventoryUnits?:RoomUnit[]
 }
-const planLabels: Record<string, string> = { nightly: "Per night", day24: "24 hours", weekly: "Per week", monthly: "Per month" }
+const planLabels: Record<string, string> = { hourly: "Per hour", nightly: "Per night", day24: "24 hours", weekly: "Per week", monthly: "Per month" }
 
 function toDemo(id: string): ViewStay | null {
   const stay = demoStays.find(item => item.id === id)
@@ -38,7 +45,7 @@ function toDemo(id: string): ViewStay | null {
     plans: [{ label: "Per night", rate: stay.price }], rules: [], cancellation: "",
     checkIn: "", checkOut: "", isDemo: true }
 }
-function toLive(stay: StayListing): ViewStay {
+function toLive(stay: StayListing & {inventoryType?:string;inventoryCategories?:RoomCategory[];inventoryUnits?:RoomUnit[]}): ViewStay {
   const smart = stay.smartStay
   const gallery: Photo[] = smart?.photoTour?.length
     ? [...smart.photoTour].sort((a, b) => a.order - b.order).map(photo => ({ url: photo.url, room: photo.room || "Additional photos", caption: photo.caption || "Property photo", isCover: photo.isCover }))
@@ -61,7 +68,7 @@ function toLive(stay: StayListing): ViewStay {
     amenities: smart ? [...smart.rooms.amenities, ...smart.rooms.customAmenities] : stay.amenities,
     photos: gallery, plans: selectedPlans.length ? selectedPlans : [{ label: "Per night", rate: stay.nightlyRatePkr }],
     rules, cancellation: smart?.pricing.cancellation || "", checkIn: smart?.pricing.checkIn || "",
-    checkOut: smart?.pricing.checkOut || "", isDemo: false, smart }
+    checkOut: smart?.pricing.checkOut || "", isDemo: false, smart, inventoryType:stay.inventoryType,inventoryCategories:Array.isArray(stay.inventoryCategories)?stay.inventoryCategories.filter(c=>c&&typeof c.id==="string"&&c.plans&&c.ratesPkr):[],inventoryUnits:Array.isArray(stay.inventoryUnits)?stay.inventoryUnits.filter(u=>u&&typeof u.id==="string"&&Number.isSafeInteger(u.capacity)&&u.capacity>0):[] }
 }
 
 /* PV_COMPLETE_SMART_STAY_DETAILS_V1 */
@@ -70,6 +77,7 @@ function SmartStayExtras({ data }: { data: SmartStayPublicDetails }) {
   const r = data.rooms
 
   const planNames: Record<string, string> = {
+    hourly: "Flexible hourly",
     nightly: "Nightly",
     day24: "24-hour stay",
     weekly: "Weekly",
@@ -163,8 +171,8 @@ function SmartStayExtras({ data }: { data: SmartStayPublicDetails }) {
       <section className="border-t border-slate-200 pt-8">
         <h2 className="text-xl font-extrabold">Booking and availability preferences</h2>
         <div className="mt-4">
-          {row("Booking preference", p.bookingMode === "instant" ? "Instant booking requested by host" : "Request to book")}
-          {row("Minimum stay", `${p.minNights} night(s)`)}
+          {row("Booking preference", p.bookingMode === "instant" ? "Automatic booking preference" : "Request to book")}
+          {row("Duration limits", "Set by Plot Visitor")}
           {row("Advance booking window", `${p.advanceMonths} month(s)`)}
           {row("Same-day requests", p.allowSameDay ? "Allowed by host" : "Not allowed")}
           {row("Check-in time", p.checkIn)}
@@ -211,6 +219,7 @@ function SmartStayExtras({ data }: { data: SmartStayPublicDetails }) {
 /* PV_STAY_GUEST_COUNTER_V1 */
 function StayGuestCounter({
   capacity,
+  initialGuests,
   adultLimit,
   childLimit,
   infantLimit,
@@ -219,6 +228,7 @@ function StayGuestCounter({
   onPetChange,
 }: {
   capacity: number
+  initialGuests: number
   adultLimit: number
   childLimit: number
   infantLimit: number
@@ -227,8 +237,8 @@ function StayGuestCounter({
   onPetChange: (count: number) => void
 }) {
   const [open, setOpen] = useState(false)
-  const [adults, setAdults] = useState(1)
-  const [children, setChildren] = useState(0)
+  const [adults, setAdults] = useState(()=>Math.max(1,Math.min(initialGuests,adultLimit,capacity)))
+  const [children, setChildren] = useState(()=>Math.max(0,Math.min(childLimit,capacity-adults,initialGuests-adults)))
   const [infants, setInfants] = useState(0)
   const [pets, setPets] = useState(0)
 
@@ -475,6 +485,16 @@ function AmenityIcon({ name }: { name: string }) {
 export default function StayDetailPage() {
   /* PV_RESERVE_DATE_VALIDATION_V1 */
   const [reserveDateError, setReserveDateError] = useState(false)
+  const [reservationOpen, setReservationOpen] = useState(false)
+  const [bookingSettings,setBookingSettings]=useState<BookingSettings|null>(null)
+  const [policyError,setPolicyError]=useState("")
+  const [categoryId,setCategoryId]=useState("")
+  const [quantity,setQuantity]=useState(1)
+  const [selectedPlan,setSelectedPlan]=useState<SmartStayPlan>("nightly")
+  const [checkInTime,setCheckInTime]=useState("14:00")
+  const [checkOutTime,setCheckOutTime]=useState("11:00")
+  const [quoteBusy,setQuoteBusy]=useState(false)
+  const [quoted,setQuoted]=useState<{data:ReservationInput&{expectedSubtotalPkr:number};quote:BookingQuote}|null>(null)
 
   const params = useParams<{ id: string }>()
   const id = params.id
@@ -486,6 +506,7 @@ export default function StayDetailPage() {
   const [checkIn, setCheckIn] = useState("")
   const [checkOut, setCheckOut] = useState("")
   const [guests, setGuests] = useState(1)
+  const [guestSeed,setGuestSeed]=useState(0)
   const [message, setMessage] = useState("")
   const [sending, setSending] = useState(false)
   const [requestNotice, setRequestNotice] = useState("")
@@ -502,7 +523,7 @@ export default function StayDetailPage() {
         const snapshot = await getDoc(doc(firebaseDb, "stayListings", id))
         const data = snapshot.exists() ? ({ ...snapshot.data(), id: snapshot.id } as StayListing) : null
         if (!cancelled) {
-          if (data?.approvalStatus === "approved") setStay(toLive(data))
+          if (data?.approvalStatus === "approved" && snapshot.data()?.active!==false && snapshot.data()?.isActive!==false && snapshot.data()?.accountStatus!=="inactive") setStay(toLive(data))
           else setError("This listing is unavailable or has not been approved.")
         }
       } catch { if (!cancelled) setError("Unable to load this listing. Please try again.") }
@@ -511,6 +532,56 @@ export default function StayDetailPage() {
     void load()
     return () => { cancelled = true }
   }, [id])
+  const multi=stay?.inventoryType==="multiple"||stay?.inventoryType==="beds"
+  const categories=stay?.inventoryCategories??[]
+  const category=categories.find(c=>c.id===categoryId)??categories[0]
+  const units=(stay?.inventoryUnits??[]).filter(u=>u.categoryId===category?.id&&u.active!==false)
+  const selectedQuantity=Math.min(quantity,Math.max(1,Math.min(50,units.length)))
+  const capacity=multi?units.map(u=>u.capacity).sort((a,b)=>b-a).slice(0,selectedQuantity).reduce((a,b)=>a+b,0):(stay?.guests??1)
+  const offeredPlans: SmartStayPlan[]=multi?(["hourly","nightly","day24","weekly","monthly"] as const).filter(p=>category?.plans[p]===true):stay?.smart?(["hourly","nightly","day24","weekly","monthly"] as const).filter(p=>stay.smart?.pricing.plans[p]===true):["nightly"]
+  const plan=offeredPlans.includes(selectedPlan)?selectedPlan:offeredPlans[0]
+  useEffect(()=>{
+    if(!stay||stay.isDemo)return
+    let alive=true
+    setBookingSettings(null);setPolicyError("")
+    getBookingSettings().then(v=>{if(alive)setBookingSettings(v)}).catch(()=>{if(alive)setPolicyError("Unable to load booking settings. Please refresh and try again.")})
+    const p=stay.smart?.pricing
+    const first=(["hourly","nightly","day24","weekly","monthly"] as const).find(k=>p?.plans[k]===true)??"nightly"
+    const q=new URLSearchParams(window.location.search)
+    const requested=q.get('plan') as SmartStayPlan
+    const choices=(stay.inventoryType==='multiple'||stay.inventoryType==='beds') ? (stay.inventoryCategories??[]).filter(c=>c.plans[requested]===true) : []
+    const requestedQuantity=Math.max(1,Math.min(50,Math.floor(Number(q.get('quantity'))||1)))
+    const requestedGuests=Math.max(1,Math.min(100,Math.floor(Number(q.get('guests'))||1)))
+    const chosen=choices.find(c=>{const units=(stay.inventoryUnits??[]).filter(u=>u.categoryId===c.id&&u.active!==false);return units.length>=requestedQuantity&&units.map(u=>u.capacity).sort((a,b)=>b-a).slice(0,requestedQuantity).reduce((a,b)=>a+b,0)>=requestedGuests})
+    const supported=chosen||p?.plans[requested]===true||(!p&&requested==='nightly')
+    const selected=supported?requested:first
+    setSelectedPlan(selected);setCheckInTime(p?.checkIn||"14:00");setCheckOutTime(selected==="nightly"?(p?.checkOut||"11:00"):(p?.checkIn||"14:00"))
+    if(chosen){setCategoryId(chosen.id);setQuantity(requestedQuantity)}
+    const a=q.get('checkIn')||'',b=q.get('checkOut')||'',ti=q.get('checkInTime')||'',to=q.get('checkOutTime')||''
+    if(/^\d{4}-\d{2}-\d{2}$/.test(a)&&/^\d{4}-\d{2}-\d{2}$/.test(b)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(ti)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(to)&&Date.parse(b+'T'+to+':00+05:00')>Date.parse(a+'T'+ti+':00+05:00')){setCheckIn(a);setCheckOut(b);if(supported&&selected!=='nightly'){setCheckInTime(ti);setCheckOutTime(to)};setGuests(chosen?requestedGuests:Math.min(requestedGuests,stay.guests,(stay.smart?.rooms.adults??stay.guests)+(stay.smart?.rooms.children??0)));setGuestSeed(x=>x+1);}
+
+    return()=>{alive=false}
+  },[stay])
+  const effectiveIn=plan==="nightly"?(stay?.smart?.pricing.checkIn||"14:00"):checkInTime
+  const effectiveOut=plan==="nightly"?(stay?.smart?.pricing.checkOut||"11:00"):checkOutTime
+  const durationMinutes=(Date.parse(checkOut+"T"+effectiveOut+":00+05:00")-Date.parse(checkIn+"T"+effectiveIn+":00+05:00"))/60000
+  const shownRate=plan?(multi?category?.ratesPkr[plan]:(stay?.smart?.pricing.ratesPkr[plan]??(plan==="nightly"?stay?.nightlyPrice:undefined))):undefined
+  const estimatedUnits=plan==="hourly"?durationMinutes/60:plan==="nightly"?(Date.parse(checkOut)-Date.parse(checkIn))/86400000:durationMinutes/({day24:1440,weekly:10080,monthly:43200}[plan as "day24"|"weekly"|"monthly"]??1440)
+  const validUnits=plan==="hourly"?estimatedUnits>0:Number.isInteger(estimatedUnits)&&estimatedUnits>0
+  const estimate=validUnits&&shownRate?Math.ceil(shownRate*estimatedUnits)*(multi?selectedQuantity:1):null
+  async function startReservation(){
+    if(!stay||stay.isDemo||quoteBusy)return
+    setRequestError("");setReserveDateError(false)
+    if(multi&&(!category||units.length<selectedQuantity||guests>capacity)){setRequestError("Choose available rooms and a valid guest count.");return}
+    if(!plan||!bookingSettings){setRequestError("Booking settings or rental plan unavailable.");return}
+    if(!Number.isFinite(durationMinutes)||durationMinutes<=0){
+      setReserveDateError(true);setRequestError("Choose a check-out after check-in.");return
+    }
+    if(!firebaseAuth.currentUser){setRequestError("Please sign in first to reserve this stay.");return}
+    setQuoteBusy(true)
+    const data:ReservationInput={stayId:stay.id,checkIn,checkOut,checkInTime:effectiveIn,checkOutTime:effectiveOut,plan,guests,message,...(multi?{categoryId:category?.id,quantity:selectedQuantity}:{})}
+    try{const quote=await quoteStay(data);setBookingSettings({minimumDurationMinutes:quote.minimumDurationMinutes,maximumDurationMinutes:quote.maximumDurationMinutes});setQuoted({data:{...data,expectedSubtotalPkr:quote.subtotalPkr},quote});setReservationOpen(true)}catch(e){setRequestError(e instanceof Error?e.message:"Unable to validate this stay.");void getBookingSettings().then(setBookingSettings).catch(()=>{})}finally{setQuoteBusy(false)}
+  }
   /* PV_RECENTLY_VIEWED_DETAIL_TRACKER_V2 */
   useEffect(() => {
     if (!stay) return
@@ -688,6 +759,8 @@ export default function StayDetailPage() {
           </section>
 
           <StayDateCalendar
+            allowSameDaySelection={!stay.isDemo&&plan!=="nightly"}
+            durationMinutes={stay.isDemo?undefined:durationMinutes}
             checkIn={checkIn}
             checkOut={checkOut}
             onCheckInChange={setCheckIn}
@@ -813,38 +886,22 @@ export default function StayDetailPage() {
         <aside className="h-fit lg:sticky lg:top-24">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_8px_30px_rgba(16,43,77,0.10)] sm:p-6">
 
-                        {/* PV_RESERVE_COMING_SOON_V1 */}
+            {!stay.isDemo&&<ActiveReservationBanner stayId={stay.id}/>}
+            {/* PV_FLEXIBLE_BOOKING_QUOTE_V1 */}
             <div className="mb-5">
-              {checkIn && checkOut &&
-               Date.parse(checkOut) > Date.parse(checkIn) ? (
-                <div>
-                  <p className="text-2xl font-extrabold text-[#102B4D]">
-                    {formatPkr(
-                      stay.nightlyPrice *
-                      Math.round(
-                        (Date.parse(checkOut) - Date.parse(checkIn)) /
-                        86400000
-                      )
-                    )}
-                    <span className="ml-2 text-base font-normal text-slate-600">
-                      for {Math.round(
-                        (Date.parse(checkOut) - Date.parse(checkIn)) /
-                        86400000
-                      )} nights
-                    </span>
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Estimated nightly subtotal; fees may apply.
-                  </p>
-                </div>
-              ) : (
-                <p className="text-2xl font-extrabold text-[#102B4D]">
-                  {formatPkr(stay.nightlyPrice)}
-                  <span className="ml-2 text-sm font-normal text-slate-500">
-                    / night
-                  </span>
-                </p>
-              )}
+              {stay.isDemo ? <p className="text-2xl font-extrabold">{formatPkr(stay.nightlyPrice)} <span className="text-sm font-normal text-slate-500">/ night</span></p> : <>
+                {multi&&<div className="mb-3 grid gap-2"><label className="text-xs font-bold">Room / bed category<select className="mt-1 block w-full rounded-xl border p-2" value={category?.id??""} disabled={quoteBusy} onChange={e=>{setCategoryId(e.target.value);setQuantity(1);setGuests(1)}}>{categories.map(c=><option key={c.id} value={c.id}>{c.name||c.id}</option>)}</select></label><label className="text-xs font-bold">Quantity<select className="mt-1 block w-full rounded-xl border p-2" value={selectedQuantity} disabled={quoteBusy||!units.length} onChange={e=>{setQuantity(Number(e.target.value));setGuests(1)}}>{Array.from({length:Math.min(50,units.length)},(_,i)=><option key={i+1}>{i+1}</option>)}</select></label><p className="text-xs text-slate-500">Capacity: {capacity} guests. Specific units are assigned by the booking backend.</p></div>}
+                <label className="block text-xs font-bold text-[#102B4D]">Rental plan
+                  <select value={plan??""} disabled={quoteBusy} onChange={e=>setSelectedPlan(e.target.value as SmartStayPlan)} className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-2.5 text-sm">
+                    {offeredPlans.map(p=><option key={p} value={p}>{planLabels[p]}{p==="monthly"?" (30 days)":""}</option>)}
+                  </select>
+                </label>
+                {shownRate!==undefined&&<p className="mt-3 text-xl font-extrabold">{formatPkr(shownRate)} <span className="text-sm font-normal text-slate-500">{planLabels[plan??""]}</span></p>}
+                {estimate!==null&&<p className="mt-1 text-sm font-semibold">Estimated room subtotal: {formatPkr(estimate)}</p>}
+                {Number.isFinite(durationMinutes)&&durationMinutes>0&&<p className="mt-1 text-xs text-slate-600">Duration: {Math.floor(durationMinutes/60)}h {durationMinutes%60}m</p>}
+                {bookingSettings&&<p className="mt-1 text-xs text-slate-500">Minimum: {bookingSettings.minimumDurationMinutes/60} hours · Maximum: {bookingSettings.maximumDurationMinutes===null?"Unlimited":`${bookingSettings.maximumDurationMinutes/60} hours`}</p>}
+                {policyError&&<p role="alert" className="mt-1 text-xs text-red-700">{policyError}</p>}
+              </>}
             </div>
 <div className="mb-5">
               <h2 className="text-xl font-extrabold text-[#102B4D]">
@@ -856,7 +913,7 @@ export default function StayDetailPage() {
               <p className="mt-1 text-xs text-slate-500">
                 {stay.isDemo
                   ? "Sample property — availability is not enabled"
-                  : "Select your preferred dates and number of guests"}
+                  : "Select your preferred dates, times and number of guests"}
               </p>
             </div>
 
@@ -876,7 +933,7 @@ export default function StayDetailPage() {
                   />
                 </label>
 
-                <label className={`block min-w-0 px-3 py-3 transition-colors duration-150 focus-within:bg-[#FFF8E8] ${reserveDateError && (!checkOut || (Boolean(checkIn) && checkOut <= checkIn)) ? "relative z-10 ring-2 ring-inset ring-[#B58A2A] bg-[#FFF6DF] rounded-tr-2xl" : ""}`}>
+                <label className={`block min-w-0 px-3 py-3 transition-colors duration-150 focus-within:bg-[#FFF8E8] ${reserveDateError && (!checkOut || (Boolean(checkIn) && checkOut < checkIn)) ? "relative z-10 ring-2 ring-inset ring-[#B58A2A] bg-[#FFF6DF] rounded-tr-2xl" : ""}`}>
                   <span className="block text-[10px] font-extrabold uppercase text-[#102B4D]">
                     Check-out
                   </span>
@@ -891,12 +948,18 @@ export default function StayDetailPage() {
                 </label>
               </div>
 
+              {!stay.isDemo&&<div className="grid grid-cols-2 divide-x divide-slate-200 border-b border-slate-200">
+                <label className="block px-3 py-2 text-xs font-semibold">Check-in time (PKT)<input type="time" value={effectiveIn} disabled={plan==="nightly"||quoteBusy} onChange={e=>setCheckInTime(e.target.value)} className="mt-1 block w-full bg-transparent text-slate-700" /></label>
+                <label className="block px-3 py-2 text-xs font-semibold">Check-out time (PKT)<input type="time" value={effectiveOut} disabled={plan==="nightly"||quoteBusy} onChange={e=>setCheckOutTime(e.target.value)} className="mt-1 block w-full bg-transparent text-slate-700" /></label>
+              </div>}
+              {plan==="nightly"&&!stay.isDemo&&<p className="px-3 py-2 text-xs text-slate-500">Nightly plan uses the host's check-in/out times. Choose hourly for flexible times if available.</p>}
               <div className="relative">
   <StayGuestCounter
-    key={stay.id}
-    capacity={stay.guests}
-    adultLimit={stay.smart?.rooms.adults ?? stay.guests}
-    childLimit={stay.smart?.rooms.children ?? 0}
+    key={`${stay.id}:${category?.id??"whole"}:${selectedQuantity}:${guestSeed}`}
+    capacity={capacity}
+    initialGuests={guests}
+    adultLimit={multi?capacity:(stay.smart?.rooms.adults ?? stay.guests)}
+    childLimit={multi?capacity:(stay.smart?.rooms.children ?? 0)}
     infantLimit={stay.smart?.rooms.infants ?? 0}
     petsAllowed={stay.smart?.pricing.rules.pets ?? false}
     onGuestChange={setGuests}
@@ -944,21 +1007,7 @@ export default function StayDetailPage() {
                     />
                   </label>
 
-                  <Link
-  href="/stays/payment"
-  onClick={(event) => {
-    if (!checkIn || !checkOut || checkOut <= checkIn) {
-      event.preventDefault()
-      setReserveDateError(true)
-      return
-    }
-
-    setReserveDateError(false)
-  }}
-  className="block w-full rounded-full bg-[#102B4D] px-5 py-3.5 text-center text-sm font-bold text-white transition hover:bg-[#173E69]"
->
-  Reserve
-</Link>
+                  <button type="button" disabled={quoteBusy||!bookingSettings} onClick={()=>void startReservation()} className="block w-full rounded-full bg-[#102B4D] px-5 py-3.5 text-center text-sm font-bold text-white transition hover:bg-[#173E69] disabled:opacity-50">{quoteBusy?"Checking availability…":"Reserve"}</button>
                   <div className="mt-3"></div>
                   <button
                     type="button"
@@ -974,6 +1023,7 @@ export default function StayDetailPage() {
                   >
                     {sending ? "Sending request..." : "Request these dates"}
                   </button>
+                  <p className="mt-2 text-xs text-slate-500">Date requests are separate inquiries, not reservations. For hourly stays, use Reserve.</p>
                 </>
               )}
             </div>
@@ -993,6 +1043,8 @@ export default function StayDetailPage() {
         </aside>
       </div>
     </div>
+    {!stay.isDemo && <VerifiedStayReviews key={stay.id} stayId={stay.id} />}
+    {reservationOpen && quoted && !stay.isDemo && <ReservationDialog data={quoted.data} quote={quoted.quote} onClose={()=>{setReservationOpen(false);setQuoted(null)}} />}
     {stay.isDemo && (
       <MoreStaysNearby
         currentId={stay.id}

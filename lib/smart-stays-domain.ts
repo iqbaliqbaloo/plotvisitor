@@ -7,7 +7,7 @@
  */
 
 export type SmartStayType = "entire" | "private" | "hostel"
-export type SmartStayPlan = "nightly" | "day24" | "weekly" | "monthly"
+export type SmartStayPlan = "hourly" | "nightly" | "day24" | "weekly" | "monthly"
 export type SmartStayPayment = "online" | "bank" | "cash"
 
 export type SmartStayPhotoRecord = {
@@ -43,15 +43,18 @@ export type SmartStayPublicDetails = {
   highlights: string[]
   photoTour: SmartStayPhotoRecord[]
   pricing: {
-    plans: Record<SmartStayPlan, boolean>
+    plans: Record<Exclude<SmartStayPlan, "hourly">, boolean> & { hourly?: boolean }
     ratesPkr: Partial<Record<SmartStayPlan, number>>
     cleaningFeePkr: number
     extraGuestFeePkr: number
     refundableDepositPkr: number
+    autoBooking?: boolean
     bookingMode: "request" | "instant"
     minNights: number
     advanceMonths: number
     allowSameDay: boolean
+    allowFuture?: boolean
+    preparationMinutes?: number
     blockedDates: string[]
     checkIn: string
     checkOut: string
@@ -106,6 +109,7 @@ export function validateSmartStayPublicDetails(data: SmartStayPublicDetails): vo
   }
   if (data.photoTour.filter(p => p.isCover).length !== 1) fail("Select exactly one cover photo.")
   const p = data.pricing
+  if (p.preparationMinutes!==undefined && (!Number.isInteger(p.preparationMinutes)||p.preparationMinutes<30||p.preparationMinutes>10080)) fail("Invalid preparation gap.")
   if (!["request", "instant"].includes(p.bookingMode) || !["flexible","moderate","strict"].includes(p.cancellation)) fail("Invalid booking preferences.")
   if (!Number.isInteger(p.minNights) || p.minNights < 1 || p.minNights > 365 ||
       !Number.isInteger(p.advanceMonths) || p.advanceMonths < 1 || p.advanceMonths > 12) fail("Invalid availability settings.")
@@ -114,11 +118,11 @@ export function validateSmartStayPublicDetails(data: SmartStayPublicDetails): vo
   if (!textOk(p.additionalRules, 700)) fail("Additional rules are too long.")
   if (![p.cleaningFeePkr,p.extraGuestFeePkr,p.refundableDepositPkr].every(validMoney)) fail("Invalid fees.")
   let enabled = 0
-  for (const plan of ["nightly", "day24", "weekly", "monthly"] as const) {
+  for (const plan of ["hourly", "nightly", "day24", "weekly", "monthly"] as const) {
     if (p.plans[plan]) {
       enabled++
       const rate = p.ratesPkr[plan]
-      if (rate === undefined || !validMoney(rate) || rate < 1000) fail(`Enter a valid ${plan} price.`)
+      if (rate === undefined || !validMoney(rate) || rate < (plan === "hourly" ? 1 : 1000)) fail(`Enter a valid ${plan} price.`)
     }
   }
   if (!enabled) fail("Choose at least one rental plan.")

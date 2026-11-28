@@ -30,7 +30,7 @@ type Props = {
   onEdit: (step: number) => void
 }
 
-const PLANS: SmartStayPlan[] = ["nightly", "day24", "weekly", "monthly"]
+const PLANS: SmartStayPlan[] = ["hourly", "nightly", "day24", "weekly", "monthly"]
 
 function amount(value: string): number {
   const result = value.trim() ? Number(value) : 0
@@ -47,7 +47,7 @@ function assembleDraft(input: Omit<Props, "ready" | "onEdit">, photoTour: SmartS
   const rates: Partial<Record<SmartStayPlan, number>> = {}
   for (const key of PLANS) if (a.plans[key]) rates[key] = amount(a.prices[key])
   const baseNight = a.plans.nightly ? rates.nightly : a.plans.day24 ? rates.day24 :
-    a.plans.weekly ? Math.ceil((rates.weekly ?? 0) / 7) : Math.ceil((rates.monthly ?? 0) / 30)
+    a.plans.weekly ? Math.ceil((rates.weekly ?? 0) / 7) : a.plans.monthly ? Math.ceil((rates.monthly ?? 0) / 30) : Math.ceil((rates.hourly ?? 0) * 24)
   if (!baseNight || baseNight < 1000 || baseNight > 1000000) {
     throw new Error("The current catalog requires a nightly equivalent of PKR 1,000–1,000,000. Update rates in Step 7.")
   }
@@ -82,9 +82,12 @@ function assembleDraft(input: Omit<Props, "ready" | "onEdit">, photoTour: SmartS
       extraGuestFeePkr: amount(pricing.extraGuestFee),
       refundableDepositPkr: amount(pricing.refundableDeposit),
       bookingMode: a.bookingMode,
-      minNights: a.minNights,
+      autoBooking: a.bookingMode === "instant",
+      minNights: 1,
       advanceMonths: a.advanceMonths,
       allowSameDay: a.allowSameDay,
+      allowFuture: a.allowFuture !== false,
+      preparationMinutes: a.preparationMinutes ?? 30,
       blockedDates: [...a.blockedDates],
       checkIn: a.checkIn,
       checkOut: a.checkOut,
@@ -180,6 +183,6 @@ export default function SmartStaySubmitPanel(props: Props) {
       {progress && <p role="status" className="mt-3 text-sm text-[#102B4D]">{progress}</p>}
       {error && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     </>}
-    <p className="mt-3 text-xs text-slate-600">Your local draft is not deleted when you submit. Booking/payment collection is not enabled by this action.</p>
+    <p className="mt-3 text-xs text-slate-600">Your local draft is not deleted when you submit. Submitting a listing does not collect payments or confirm reservations.</p>
   </section>
 }

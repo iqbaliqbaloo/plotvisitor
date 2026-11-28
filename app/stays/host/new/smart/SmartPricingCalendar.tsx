@@ -7,7 +7,7 @@ import {
   Eye, Moon, Plus, X,
 } from "lucide-react";
 
-export type RentalPlan = "nightly" | "day24" | "weekly" | "monthly";
+export type RentalPlan = "hourly" | "nightly" | "day24" | "weekly" | "monthly";
 
 export type PricingAvailabilityData = {
   plans: Record<RentalPlan, boolean>;
@@ -17,6 +17,8 @@ export type PricingAvailabilityData = {
   minNights: number;
   advanceMonths: number;
   allowSameDay: boolean;
+  allowFuture?: boolean;
+  preparationMinutes?: number;
   checkIn: string;
   checkOut: string;
   cancellation: "flexible" | "moderate" | "strict";
@@ -31,22 +33,26 @@ export type PricingAvailabilityData = {
 export function defaultPricingAvailability(): PricingAvailabilityData {
   return {
     plans: {
+      hourly: false,
       nightly: true,
       day24: false,
       weekly: false,
       monthly: false,
     },
     prices: {
+      hourly: "",
       nightly: "",
       day24: "",
       weekly: "",
       monthly: "",
     },
     blockedDates: [],
-    bookingMode: "request",
+    bookingMode: "instant",
     minNights: 1,
     advanceMonths: 6,
-    allowSameDay: false,
+    allowSameDay: true,
+    allowFuture: true,
+    preparationMinutes: 30,
     checkIn: "14:00",
     checkOut: "11:00",
     cancellation: "moderate",
@@ -60,6 +66,7 @@ export function defaultPricingAvailability(): PricingAvailabilityData {
 }
 
 const planOptions = [
+  { id: "hourly" as const, title: "Flexible Hourly Stay", description: "Price per hour; duration limits set by Plot Visitor", icon: Clock3 },
   {
     id: "nightly" as const,
     title: "Nightly Stay",
@@ -100,10 +107,10 @@ export function validPricingAvailability(
       const price = Number(raw);
       return raw !== "" && Number.isFinite(price) && price > 0;
     }) &&
-    Number.isInteger(data.minNights) &&
-    data.minNights >= 1 &&
     Number.isInteger(data.advanceMonths) &&
-    data.advanceMonths >= 1
+    data.advanceMonths >= 1 &&
+    Number.isInteger(data.preparationMinutes ?? 30) &&
+    (data.preparationMinutes ?? 30) >= 30 && (data.preparationMinutes ?? 30) <= 10080
   );
 }
 
@@ -453,26 +460,9 @@ export default function PricingAvailability({
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label
-              htmlFor="min-nights"
-              className="mb-2 block text-sm font-medium"
-            >
-              Minimum stay (nights)
-            </label>
-            <input
-              id="min-nights"
-              type="number"
-              min="1"
-              step="1"
-              value={value.minNights}
-              onChange={(e) =>
-                update("minNights", Number(e.target.value))
-              }
-              className="w-full rounded-xl border px-4 py-3"
-            />
+          <div className="rounded-xl border bg-slate-50 p-3 text-sm text-slate-600">
+            Minimum and maximum booking durations are managed by Plot Visitor. You control rates and availability.
           </div>
-
           <div>
             <label
               htmlFor="advance-months"
@@ -507,6 +497,8 @@ export default function PricingAvailability({
           />
           Allow same-day booking requests
         </label>
+        <label className="flex items-center gap-3 text-sm text-[#102B4D]"><input type="checkbox" checked={value.allowFuture!==false} onChange={e=>update("allowFuture",e.target.checked)} className="accent-[#B58A2A]"/>Allow future bookings</label>
+        <label className="block text-sm font-medium">Preparation gap (minutes)<input type="number" min={30} max={10080} step={1} value={value.preparationMinutes??30} onChange={e=>update("preparationMinutes",Number(e.target.value))} className="mt-2 w-full rounded-xl border px-4 py-3"/><span className="block text-xs text-slate-500">At least 30 minutes between separate bookings.</span></label>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
@@ -709,7 +701,7 @@ export default function PricingAvailability({
         <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">
           Select at least one rental plan, enter a price
           greater than zero for every selected plan,
-          and check your minimum stay settings.
+          and check your booking window settings.
         </p>
       )}
     </div>

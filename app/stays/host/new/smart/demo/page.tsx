@@ -140,8 +140,8 @@ export default function DemoSetupPage() {
         },
         pricingDetails: {
           availability: {
-            plans: { nightly: true, day24: true, weekly: true, monthly: true },
-            prices: { nightly: "18000", day24: "22000", weekly: "112000", monthly: "390000" },
+            plans: { hourly: false, nightly: true, day24: true, weekly: true, monthly: true },
+            prices: { hourly: "", nightly: "18000", day24: "22000", weekly: "112000", monthly: "390000" },
             blockedDates: [dateKey(3), dateKey(4), dateKey(11)],
             bookingMode: "request", minNights: 1, advanceMonths: 6, allowSameDay: false,
             checkIn: "14:00", checkOut: "11:00", cancellation: "moderate",

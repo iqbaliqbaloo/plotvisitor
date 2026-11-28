@@ -42,6 +42,7 @@ const accommodationLabels = {
 } as const
 
 const rentalPlans = [
+  { key: "hourly", label: "per hour" },
   { key: "nightly", label: "per night" },
   { key: "day24", label: "per 24 hours" },
   { key: "weekly", label: "per week" },
@@ -450,7 +451,7 @@ export default function GuestListingPreview({ accommodationType, category, locat
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs font-semibold text-slate-500">Check-in</p><p className="mt-1 text-base font-bold text-[#102B4D]">{pricing.availability.checkIn}</p></div>
               <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs font-semibold text-slate-500">Checkout</p><p className="mt-1 text-base font-bold text-[#102B4D]">{pricing.availability.checkOut}</p></div>
-              <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs font-semibold text-slate-500">Minimum stay</p><p className="mt-1 text-base font-bold text-[#102B4D]">{pricing.availability.minNights} night(s)</p></div>
+              <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs font-semibold text-slate-500">Minimum stay</p><p className="mt-1 text-base font-bold text-[#102B4D]">Set by Plot Visitor</p></div>
               <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs font-semibold text-slate-500">Cancellation preference</p><p className="mt-1 text-base font-bold capitalize text-[#102B4D]">{pricing.availability.cancellation}</p></div>
             </div>
             {pricing.additionalRules && <div className="mt-4 rounded-xl border border-[#E8EDF3] bg-white p-4"><p className="mb-2 text-xs font-bold uppercase tracking-wide text-[#B58A2A]">Additional house rules</p><p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">{pricing.additionalRules}</p></div>}

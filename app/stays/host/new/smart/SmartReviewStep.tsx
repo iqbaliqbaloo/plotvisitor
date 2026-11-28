@@ -29,7 +29,7 @@ const labels: Record<string, string> = {
   "hostel-building": "Private hostel building", "hostel-other": "Other managed hostel",
 }
 
-const planNames = { nightly: "Nightly", day24: "24-hour", weekly: "Weekly", monthly: "Monthly" } as const
+const planNames = { hourly: "Hourly", nightly: "Nightly", day24: "24-hour", weekly: "Weekly", monthly: "Monthly" } as const
 const paymentNames = { online: "Online payment", bank: "Bank transfer", cash: "Pay at property" } as const
 
 export default function SmartReviewStep({ accommodationType, category, location, rooms, listingCopy, pricing, onEdit }: Props) {

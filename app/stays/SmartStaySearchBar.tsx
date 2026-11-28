@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { CalendarDays, ChevronLeft, ChevronRight, MapPin, Minus, Plus, Search, SlidersHorizontal, Users, X } from "lucide-react"
 
+import type { SmartStayPlan } from "@/lib/smart-stays-domain"
+
 type Panel = "where" | "dates" | "guests" | null
 type Props = {
   where: string
@@ -11,7 +13,15 @@ type Props = {
   setCheckIn: (value: string) => void
   checkOut: string
   setCheckOut: (value: string) => void
+  checkInTime: string
+  setCheckInTime: (value: string) => void
+  checkOutTime: string
+  setCheckOutTime: (value: string) => void
+  searchPlan: SmartStayPlan | ""
+  setSearchPlan: (value: SmartStayPlan | "") => void
   guests: number
+  rooms: number
+  setRooms: (value: number) => void
   setGuests: (value: number) => void
   pets: boolean
   setPets: (value: boolean) => void
@@ -22,17 +32,27 @@ type Props = {
 
 const pad = (n: number) => String(n).padStart(2, "0")
 const dayKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-const pretty = (value: string) => value ? new Date(`${value}T12:00:00`).toLocaleDateString("en-PK", { day: "numeric", month: "short" }) : "Select date"
+const pretty = (value: string, time: string) => value ? new Date(`${value}T12:00:00`).toLocaleDateString("en-PK", { day: "numeric", month: "short" }) + (time ? ` · ${new Date(`2000-01-01T${time}:00`).toLocaleTimeString("en-PK", {hour:"numeric",minute:"2-digit",hour12:true})}` : "") : "Select date"
+const planOptions: {id: SmartStayPlan; label: string}[] = [{id:"hourly",label:"Hourly"},{id:"nightly",label:"Nightly"},{id:"day24",label:"24-hour"},{id:"weekly",label:"Weekly"},{id:"monthly",label:"Monthly"}]
 
-export default function SmartStaySearchBar({ where, setWhere, checkIn, setCheckIn, checkOut, setCheckOut, guests, setGuests, pets, setPets, suggestions, filterCount, openFilters }: Props) {
+export default function SmartStaySearchBar({ where, setWhere, checkIn, setCheckIn, checkOut, setCheckOut, checkInTime, setCheckInTime, checkOutTime, setCheckOutTime, searchPlan, setSearchPlan, guests, setGuests, rooms, setRooms, pets, setPets, suggestions, filterCount, openFilters }: Props) {
   const [panel, setPanel] = useState<Panel>(null)
   const [monthOffset, setMonthOffset] = useState(0)
+  const [dateField, setDateField] = useState<"in"|"out">("in")
   const [children, setChildren] = useState(0)
-  const [rooms, setRooms] = useState(1)
   const root = useRef<HTMLDivElement>(null)
   const adults = Math.max(1, guests - children)
-  const today = dayKey(new Date())
-  const invalid = Boolean(checkIn && checkOut && checkOut <= checkIn)
+  const today = new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Karachi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())
+  const invalid = Boolean(checkIn && checkOut && (checkOut < checkIn || (checkInTime && checkOutTime && `${checkOut}T${checkOutTime}` <= `${checkIn}T${checkInTime}`)))
+  const partial = Boolean(checkIn || checkOut || checkInTime || checkOutTime) && !(checkIn && checkOut && checkInTime && checkOutTime && searchPlan)
+  function openDates(field: "in"|"out") {
+    if(panel==="dates" && dateField===field){setPanel(null);return}
+    setDateField(field)
+    const value=field==="in"?checkIn:checkOut||checkIn
+    const now=new Date(), selected=value?new Date(value+"T12:00:00"):now
+    setMonthOffset(Math.max(0,(selected.getFullYear()-now.getFullYear())*12+selected.getMonth()-now.getMonth()))
+    setPanel("dates")
+  }
   const options = useMemo(() => [...new Set(suggestions)].filter(Boolean).filter(x => x.toLocaleLowerCase().includes(where.toLocaleLowerCase().trim())).slice(0, 9), [suggestions, where])
 
   useEffect(() => {
@@ -71,7 +91,7 @@ export default function SmartStaySearchBar({ where, setWhere, checkIn, setCheckI
         )
 
         anchorElement =
-          dateButtons.find(button => button === document.activeElement) ??
+          dateButtons[dateField === "in" ? 0 : 1] ??
           dateButtons[0] ??
           null
       } else {
@@ -120,10 +140,12 @@ export default function SmartStaySearchBar({ where, setWhere, checkIn, setCheckI
       window.cancelAnimationFrame(frame)
       window.removeEventListener("resize", updatePosition)
     }
-  }, [panel])
+  }, [panel, dateField])
   function pickDay(value: string) {
-    if (!checkIn || checkOut || value <= checkIn) { setCheckIn(value); setCheckOut("") }
-    else { setCheckOut(value); setPanel(null) }
+    if (dateField === "in") {
+      setCheckIn(value)
+      if(checkOut && checkOut < value){setCheckOut("");setCheckOutTime("")}
+    } else {setCheckOut(value)}
   }
   function preset(days: number) {
     const start = new Date()
@@ -131,7 +153,7 @@ export default function SmartStaySearchBar({ where, setWhere, checkIn, setCheckI
     else start.setDate(start.getDate() + 1)
     const end = new Date(start)
     end.setDate(end.getDate() + days)
-    setCheckIn(dayKey(start)); setCheckOut(dayKey(end)); setPanel(null)
+    setCheckIn(dayKey(start)); setCheckOut(dayKey(end)); setCheckInTime(""); setCheckOutTime("")
   }
   function monthCalendar(offset: number) {
     const now = new Date()
@@ -147,7 +169,7 @@ export default function SmartStaySearchBar({ where, setWhere, checkIn, setCheckI
           const date = dayKey(new Date(month.getFullYear(),month.getMonth(),i+1))
           const selected = date===checkIn || date===checkOut
           const between = Boolean(checkIn && checkOut && date>checkIn && date<checkOut)
-          return <button type="button" key={date} disabled={date<today} onClick={()=>pickDay(date)} aria-label={date} aria-pressed={selected} className={`rounded-lg py-2 text-xs transition-colors disabled:cursor-not-allowed disabled:text-slate-300 ${selected?'bg-[#102B4D] font-bold text-white':between?'bg-amber-100 text-[#102B4D]':'hover:bg-amber-50'}`}>{i+1}</button>
+          return <button type="button" key={date} disabled={date<today || (dateField==="out" && Boolean(checkIn) && date<checkIn)} onClick={()=>pickDay(date)} aria-label={date} aria-pressed={selected} className={`rounded-lg py-2 text-xs transition-colors disabled:cursor-not-allowed disabled:text-slate-300 ${selected?'bg-[#102B4D] font-bold text-white':between?'bg-amber-100 text-[#102B4D]':'hover:bg-amber-50'}`}>{i+1}</button>
         })}
       </div>
     </div>
@@ -228,12 +250,12 @@ export default function SmartStaySearchBar({ where, setWhere, checkIn, setCheckI
         <button
           type="button"
           aria-label="Select check-in date"
-          aria-expanded={panel === "dates"}
-          onClick={() => setPanel(panel === "dates" ? null : "dates")}
+          aria-expanded={panel === "dates" && dateField === "in"}
+          onClick={() => openDates("in")}
           className="flex h-11 w-full items-center gap-2 rounded-xl border border-slate-200 px-3 text-left hover:border-[#B58A2A]"
         >
           <CalendarDays className="size-4 shrink-0 text-[#B58A2A]" />
-          <span className="truncate text-sm">{pretty(checkIn)}</span>
+          <span className="truncate text-sm">{pretty(checkIn,checkInTime)}</span>
         </button>
       </div>
 
@@ -244,17 +266,17 @@ export default function SmartStaySearchBar({ where, setWhere, checkIn, setCheckI
         <button
           type="button"
           aria-label="Select check-out date"
-          aria-expanded={panel === "dates"}
-          onClick={() => setPanel(panel === "dates" ? null : "dates")}
+          aria-expanded={panel === "dates" && dateField === "out"}
+          onClick={() => openDates("out")}
           className="flex h-11 w-full items-center gap-2 rounded-xl border border-slate-200 px-3 text-left hover:border-[#B58A2A]"
         >
           <CalendarDays className="size-4 shrink-0 text-[#B58A2A]" />
-          <span className="truncate text-sm">{pretty(checkOut)}</span>
+          <span className="truncate text-sm">{pretty(checkOut,checkOutTime)}</span>
         </button>
       </div>
       <div className="pv-stay-guests col-span-2 min-w-0 sm:col-span-1"><p className="mb-1 text-[10px] font-extrabold uppercase tracking-wide text-slate-500">Who</p><button type="button" aria-expanded={panel==='guests'} onClick={()=>setPanel(panel==='guests'?null:'guests')} className="flex h-11 w-full items-center gap-2 rounded-xl border border-slate-200 px-3 text-left hover:border-[#B58A2A]"><Users className="size-4 shrink-0 text-[#B58A2A]"/><span className="truncate text-sm">{guests} guest{guests!==1?'s':''} · {rooms} room{rooms!==1?'s':''}</span></button></div>
       <button type="button" onClick={()=>{setPanel(null);openFilters()}} className="pv-stay-filters mt-0 flex h-11 min-w-0 items-center justify-center gap-2 rounded-xl border border-slate-200 px-2 text-sm font-bold lg:mt-4"><SlidersHorizontal className="size-4"/> Filters {filterCount>0?`(${filterCount})`:''}</button>
-      <button type="button" onClick={()=>{if(!invalid){setPanel(null);document.getElementById('pv-stays-results')?.scrollIntoView({behavior:'smooth',block:'start'})}else setPanel('dates')}} aria-label="Search stays" className="pv-stay-search-submit mt-0 flex h-11 min-w-0 items-center justify-center gap-2 rounded-xl bg-[#B58A2A] px-3 text-sm font-extrabold text-[#102B4D] hover:bg-[#c7a044] lg:mt-4"><Search className="size-4"/> <span className="pv-stay-search-text">Search</span></button>
+      <button type="button" onClick={()=>{if(invalid||partial){openDates(!checkIn||!checkInTime?"in":"out");setPanel("dates")}else{setPanel(null);document.getElementById('pv-stays-results')?.scrollIntoView({behavior:'smooth',block:'start'})}}} aria-label="Search stays" className="pv-stay-search-submit mt-0 flex h-11 min-w-0 items-center justify-center gap-2 rounded-xl bg-[#B58A2A] px-3 text-sm font-extrabold text-[#102B4D] hover:bg-[#c7a044] lg:mt-4"><Search className="size-4"/> <span className="pv-stay-search-text">Search</span></button>
     </div>
     {invalid&&<p role="alert" className="mt-2 text-xs font-semibold text-red-600">Check-out must be later than check-in.</p>}
     {panel !== null && panel !== "where" && <div
@@ -266,10 +288,15 @@ export default function SmartStaySearchBar({ where, setWhere, checkIn, setCheckI
         visibility: popupPosition?.panel === panel ? "visible" : "hidden",
       }}
     >
-      <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-base font-extrabold">{panel === "dates" ? "Choose your stay dates" : "Who is coming?"}</h3><button type="button" aria-label="Close popup" onClick={() => setPanel(null)} className="rounded-full p-2 hover:bg-slate-100"><X className="size-4" /></button></div>
+      <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-base font-extrabold">{panel === "dates" ? (dateField === "in" ? "Choose check-in" : "Choose check-out") : "Who is coming?"}</h3><button type="button" aria-label="Close popup" onClick={() => setPanel(null)} className="rounded-full p-2 hover:bg-slate-100"><X className="size-4" /></button></div>
 
-      {panel==='dates'&&<><div className="mb-4 flex flex-wrap gap-2"><button type="button" onClick={()=>preset(2)} className="rounded-full border px-3 py-2 text-xs font-bold hover:bg-amber-50">A weekend</button><button type="button" onClick={()=>preset(7)} className="rounded-full border px-3 py-2 text-xs font-bold hover:bg-amber-50">A week</button><button type="button" onClick={()=>preset(30)} className="rounded-full border px-3 py-2 text-xs font-bold hover:bg-amber-50">A month</button><button type="button" onClick={()=>{setCheckIn('');setCheckOut('')}} className="ml-auto text-xs font-bold text-[#916b22]">Clear dates</button></div><div className="mb-4 flex items-center justify-between"><button type="button" aria-label="Previous month" disabled={monthOffset===0} onClick={()=>setMonthOffset(v=>Math.max(0,v-1))} className="rounded-lg p-2 disabled:opacity-30"><ChevronLeft className="size-5"/></button><p className="text-xs text-slate-500">Choose check-in then check-out</p><button type="button" aria-label="Next month" onClick={()=>setMonthOffset(v=>Math.min(18,v+1))} className="rounded-lg p-2"><ChevronRight className="size-5"/></button></div><div className="grid gap-6 sm:grid-cols-2">{monthCalendar(monthOffset)}<div className="hidden sm:block">{monthCalendar(monthOffset+1)}</div></div><p className="mt-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">Dates are preferences for a request, not confirmed availability.</p></>}
-      {panel==='guests'&&<>{counter('Adults',adults,1,30-children,v=>setGuests(v+children))}{counter('Children',children,0,Math.max(0,30-adults),v=>{setGuests(adults+v);setChildren(v)},'Count towards guest capacity')}{counter('Rooms',rooms,1,10,setRooms,'Preference only; room inventory is not verified')}<label className="mt-3 flex items-center justify-between gap-2 text-sm"><span>Travelling with pets</span><input type="checkbox" checked={pets} onChange={e=>setPets(e.target.checked)} className="size-4 accent-[#B58A2A]"/></label><p className="mt-3 text-xs text-slate-500">Total guests and pets filter results. Room count is shown as a preference.</p><button type="button" onClick={()=>setPanel(null)} className="mt-4 w-full rounded-xl bg-[#102B4D] py-3 text-sm font-bold text-white">Done</button></>}
+      {panel==='dates'&&<><div className="mb-4 flex flex-wrap gap-2"><button type="button" onClick={()=>preset(2)} className="rounded-full border px-3 py-2 text-xs font-bold hover:bg-amber-50">A weekend</button><button type="button" onClick={()=>preset(7)} className="rounded-full border px-3 py-2 text-xs font-bold hover:bg-amber-50">A week</button><button type="button" onClick={()=>preset(30)} className="rounded-full border px-3 py-2 text-xs font-bold hover:bg-amber-50">A month</button><button type="button" onClick={()=>{setCheckIn('');setCheckOut('');setCheckInTime('');setCheckOutTime('');setSearchPlan('')}} className="ml-auto text-xs font-bold text-[#916b22]">Clear dates</button></div><div className="mb-4 flex items-center justify-between"><button type="button" aria-label="Previous month" disabled={monthOffset===0} onClick={()=>setMonthOffset(v=>Math.max(0,v-1))} className="rounded-lg p-2 disabled:opacity-30"><ChevronLeft className="size-5"/></button><p className="text-xs text-slate-500">{dateField === "in" ? "Select check-in date" : "Select check-out date"}</p><button type="button" aria-label="Next month" onClick={()=>setMonthOffset(v=>Math.min(18,v+1))} className="rounded-lg p-2"><ChevronRight className="size-5"/></button></div><div className="grid gap-6 sm:grid-cols-2">{monthCalendar(monthOffset)}<div className="hidden sm:block">{monthCalendar(monthOffset+1)}</div></div><div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3">
+        <label className="min-w-0 text-xs font-bold">{dateField === "in" ? "Check-in time (PKT)" : "Check-out time (PKT)"}<input type="time" value={dateField === "in" ? checkInTime : checkOutTime} onChange={e=>dateField === "in" ? setCheckInTime(e.target.value) : setCheckOutTime(e.target.value)} className="mt-1 block h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2 text-sm outline-none focus:border-[#B58A2A]"/></label>
+        <label className="min-w-0 text-xs font-bold">Rental plan<select value={searchPlan} onChange={e=>setSearchPlan(e.target.value as SmartStayPlan | "")} className="mt-1 block h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2 text-sm outline-none focus:border-[#B58A2A]"><option value="">Select plan</option>{planOptions.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
+      </div>
+      {searchPlan==="nightly"&&<p className="mt-2 text-xs text-slate-500">Nightly stays must match the host's check-in and check-out times.</p>}
+      <button type="button" onClick={()=>{if(dateField==="in"&&checkIn&&checkInTime){setDateField("out")}else setPanel(null)}} className="mt-3 w-full rounded-xl bg-[#102B4D] py-2.5 text-sm font-bold text-white">{dateField==="in"&&checkIn&&checkInTime?"Choose check-out":"Done"}</button></>}
+      {panel==='guests'&&<>{counter('Adults',adults,1,30-children,v=>setGuests(v+children))}{counter('Children',children,0,Math.max(0,30-adults),v=>{setGuests(adults+v);setChildren(v)},'Count towards guest capacity')}{counter('Rooms',rooms,1,10,setRooms,'Room or bed quantity is checked for the selected dates')}<label className="mt-3 flex items-center justify-between gap-2 text-sm"><span>Travelling with pets</span><input type="checkbox" checked={pets} onChange={e=>setPets(e.target.checked)} className="size-4 accent-[#B58A2A]"/></label><p className="mt-3 text-xs text-slate-500">Guest and room counts are checked against availability when dates are selected.</p><button type="button" onClick={()=>setPanel(null)} className="mt-4 w-full rounded-xl bg-[#102B4D] py-3 text-sm font-bold text-white">Done</button></>}
     </div>}
   </div>
 }
